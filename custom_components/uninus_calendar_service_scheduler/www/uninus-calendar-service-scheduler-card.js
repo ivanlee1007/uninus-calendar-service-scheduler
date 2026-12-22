@@ -161,12 +161,77 @@ class UninusCalendarServiceSchedulerCard extends HTMLElement {
     this._render();
   }
 
-  static getStubConfig() {
-    return { type: "custom:uninus-calendar-service-scheduler-card" };
+  static getStubConfig(hass) {
+    const calendar = Object.keys(hass?.states ?? {})
+      .filter((id) => id.startsWith("calendar.")).sort()[0];
+    return calendar ? { calendar_entity: calendar } : {};
+  }
+
+  static getConfigElement() {
+    return document.createElement("uninus-calendar-service-scheduler-card-editor");
+  }
+}
+
+class UninusCalendarServiceSchedulerCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+  }
+
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _dispatch() {
+    this.dispatchEvent(new CustomEvent("config-changed", {
+      detail: { config: { type: "custom:uninus-calendar-service-scheduler-card", ...this._config } },
+      bubbles: true, composed: true,
+    }));
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const calendars = Object.keys(this._hass?.states ?? {})
+      .filter((id) => id.startsWith("calendar.")).sort();
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        label { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+        select { padding: 8px; border: 1px solid var(--divider-color); border-radius: 8px;
+          background: var(--card-background-color); color: var(--primary-text-color); }
+        .hint { margin-top: 8px; color: var(--secondary-text-color); font-size: 13px; }
+      </style>
+      <label>預設行事曆
+        ${customElements.get("ha-entity-picker")
+          ? `<ha-entity-picker value="${esc(this._config.calendar_entity || "")}"></ha-entity-picker>`
+          : `<select id="calendar_entity"><option value="">（未指定）</option>${calendars.map((id) => `<option value="${esc(id)}" ${id === this._config.calendar_entity ? "selected" : ""}>${esc(id)}</option>`).join("")}</select>`}
+      </label>
+      <p class="hint">卡片本身即為建立事件的表單；此處只設定預設行事曆，新增後可在卡片上直接填寫並建立。</p>`;
+    const picker = this.shadowRoot.querySelector("ha-entity-picker");
+    if (picker) {
+      picker.hass = this._hass;
+      picker.value = this._config.calendar_entity || "";
+      picker.includeDomain = ["calendar"];
+      picker.addEventListener("value-changed", (e) => { this._config.calendar_entity = e.detail.value; this._dispatch(); });
+    } else {
+      this.shadowRoot.querySelector("#calendar_entity")?.addEventListener("change", (e) => {
+        this._config.calendar_entity = e.target.value;
+        this._dispatch();
+      });
+    }
   }
 }
 
 customElements.define("uninus-calendar-service-scheduler-card", UninusCalendarServiceSchedulerCard);
+customElements.define("uninus-calendar-service-scheduler-card-editor", UninusCalendarServiceSchedulerCardEditor);
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "uninus-calendar-service-scheduler-card",
